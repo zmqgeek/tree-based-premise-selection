@@ -14,7 +14,6 @@ DB_CONFIG = {
 def connect_to_db(config=DB_CONFIG):
     try:
         conn = psycopg2.connect(**config)
-        print("Successfully connected to the database")
         return conn
     except Exception as e:
         print(f"Failed to connect to database: {e}")

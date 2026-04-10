@@ -1,67 +1,119 @@
 # Tree-Based Premise Selection for Lean4
 
-This repository contains the implementation of the paper [Tree-Based Premise Selection for Lean4](https://neurips.cc/virtual/2025/poster/116011), presented at NeurIPS 2025.
+This repository has been slimmed down to the evaluation pipeline only.
 
-## Quick Start
+What remains:
 
-### Install Docker
+- Lean expression parsing via `tbps-be/Lean_tool`
+- PostgreSQL data import
+- Core theorem retrieval code in `tbps-be/search_app`
+- Batch evaluation over `mathlib_filtered`, with retrieval metrics output
+- Optional CLI for single-expression retrieval
 
-- **macOS**: See [OrbStack documentation](https://orbstack.dev/)
-- **Windows/Linux**: See [Docker Desktop documentation](https://www.docker.com/products/docker-desktop/)
+Removed from the runnable path:
 
-### Install Nix
+- Web frontend
+- FastAPI server
+- Web-only scripts
 
-```sh
-curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
-```
+## Setup
 
-For additional details, refer to the [Zero to Nix documentation](https://zero-to-nix.com/start/install/).
-
-### Clone this Repository
-
-```sh
-git clone https://github.com/imathwy/tbps.git
-```
-
-### Enter Shell with Required Dependencies
+### 1. Enter the development shell
 
 ```sh
 nix develop
 ```
 
-> [!CAUTION]
-> All subsequent operations must be executed within the `nix develop` shell. Required dependencies will not be available outside this environment.
+All commands below are expected to run inside the `nix develop` shell.
 
-### Enable Git LFS
-
-This repository uses Git LFS. The tool is included in the `nix develop` shell, or can be installed separately via the [Git LFS documentation](https://git-lfs.com/).
-
-Execute the following command to initialize Git LFS and retrieve data:
+### 2. Pull LFS data
 
 ```sh
 git lfs pull
 ```
 
-### Initialize Database Service and Import Data
+### 3. Initialize the database and import bundled data
 
 ```sh
 ./scripts/import-data.sh
 ```
 
-## Usage
+This starts PostgreSQL through Docker, decompresses the bundled SQL dumps, and imports:
 
-The premise selection tool provides two interfaces: a command-line interface and a web GUI.
+- `mathlib_filtered`
+- `wl_encodings_new`
 
-### Command Line Tool
+## Main Evaluation Workflow
+
+Build the Lean helper and run batch retrieval evaluation on the imported `mathlib_filtered` table:
+
+```sh
+./scripts/run-eval.sh
+```
+
+This runs:
+
+1. `./scripts/check-env.sh`
+2. `lake build` in `tbps-be/Lean_tool`
+3. `tbps-be/evaluate_mathlib.py`
+
+Outputs are written in `tbps-be/`:
+
+- `evaluation_results.csv`: per-query retrieval results
+- `evaluation_metrics.json`: aggregated metrics such as `Recall@1/5/10`, `Precision@1/5/10`, `F1@1/5/10`, `nDCG@1/5/10`, and `MRR`
+
+### Useful evaluation options
+
+Run only part of the dataset:
+
+```sh
+./scripts/run-eval.sh --limit 100
+./scripts/run-eval.sh --offset 500 --limit 100
+```
+
+Enable detailed per-theorem retrieval logs:
+
+```sh
+./scripts/run-eval.sh --verbose-targets
+```
+
+Write to custom output paths:
+
+```sh
+./scripts/run-eval.sh \
+  --output-file my_results.csv \
+  --metrics-file my_metrics.json
+```
+
+## Optional: Single-Expression CLI
+
+For ad hoc retrieval on one Lean expression:
 
 ```sh
 ./scripts/run-cli.sh
 ```
 
-### Web GUI
+You can then enter an expression such as:
 
-```sh
-./scripts/run-web.sh
+```text
+∀ (a b : Nat), a + b = b + a
 ```
 
-After starting the service, access the web GUI at <http://localhost:3000/>.
+## Optional: Environment Check Only
+
+To verify commands, Docker, PostgreSQL, imported tables, and Python dependencies before running evaluation:
+
+```sh
+./scripts/check-env.sh
+```
+
+## Important Files
+
+- `scripts/import-data.sh`: initialize PostgreSQL and import bundled SQL
+- `scripts/check-env.sh`: verify commands, database state, and Python dependencies
+- `scripts/build-lean.sh`: build the Lean helper executable
+- `scripts/run-eval.sh`: main batch-evaluation entrypoint
+- `tbps-be/evaluate_mathlib.py`: loops over `mathlib_filtered` and computes retrieval metrics
+- `tbps-be/search_app/process_single.py`: core retrieval logic
+- `tbps-be/search_app/WL/db_utils.py`: WL filtering and database access
+- `tbps-be/Lean_tool`: Lean-side parser / exporter

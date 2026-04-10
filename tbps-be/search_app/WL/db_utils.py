@@ -146,7 +146,8 @@ def load_filtered_theorems(
             f"Target tree node count: {target_node_count}, WL encoding: {list(target_encoding.items())[:10]}"
         )
     except Exception as e:
-        print(f"Failed to generate target tree: {e}")
+        if debug:
+            print(f"Failed to generate target tree: {e}")
         logging.error(f"Failed to generate target tree: {e}")
         return [], {"wl_min": 0.0, "wl_max": 0.0, "wl_avg": 0.0}
 
@@ -154,7 +155,8 @@ def load_filtered_theorems(
     min_nodes = min(target_node_count / node_ratio, target_node_count - node_diff)
     min_nodes = max(0, min_nodes)
     max_nodes = max(target_node_count * node_ratio, target_node_count + node_diff)
-    print(f"Node count filter range: [{min_nodes}, {max_nodes}]")
+    if debug:
+        print(f"Node count filter range: [{min_nodes}, {max_nodes}]")
     logging.info(f"Node count filter range: [{min_nodes}, {max_nodes}]")
 
     all_candidates = []
@@ -171,7 +173,8 @@ def load_filtered_theorems(
             try:
                 kmeans, feature_map, feature_weights, pca = load_kmeans_model()
             except FileNotFoundError as e:
-                print(e)
+                if debug:
+                    print(e)
                 logging.error(str(e))
                 return [], {"wl_min": 0.0, "wl_max": 0.0, "wl_avg": 0.0}
 
@@ -211,9 +214,10 @@ def load_filtered_theorems(
             )
 
         total_filtered = cur.fetchone()[0]
-        print(
-            f"Filtered by node count{' and clustering' if use_clustering else ''}: {total_filtered} candidate theorems"
-        )
+        if debug:
+            print(
+                f"Filtered by node count{' and clustering' if use_clustering else ''}: {total_filtered} candidate theorems"
+            )
         logging.info(
             f"Filtered by node count{' and clustering' if use_clustering else ''}: {total_filtered} candidate theorems"
         )
@@ -254,15 +258,17 @@ def load_filtered_theorems(
                 )
 
             batch = cur.fetchall()
-            print(f"Batch {offset}: Loaded {len(batch)} records")
+            if debug:
+                print(f"Batch {offset}: Loaded {len(batch)} records")
             logging.info(f"Batch {offset}: Loaded {len(batch)} records")
 
-            if check_name_in_batch(batch, target_name):
-                print(f"Found {target_name} in current batch")
-                logging.info(f"Found {target_name} in current batch")
-            else:
-                print(f"Did not find {target_name} in current batch")
-                logging.info(f"Did not find {target_name} in current batch")
+            if debug:
+                if check_name_in_batch(batch, target_name):
+                    print(f"Found {target_name} in current batch")
+                    logging.info(f"Found {target_name} in current batch")
+                else:
+                    print(f"Did not find {target_name} in current batch")
+                    logging.info(f"Did not find {target_name} in current batch")
 
             # Compute WL scores in parallel
             with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
@@ -276,6 +282,7 @@ def load_filtered_theorems(
                         ),
                         total=len(batch),
                         desc=f"WL score computation Batch {offset}",
+                        disable=not debug,
                     )
                 )
             all_candidates.extend(
@@ -284,7 +291,8 @@ def load_filtered_theorems(
 
         # Global sampling if clustering is used and candidates are insufficient
         if use_clustering and total_filtered < top_k:
-            print("Insufficient candidates, initiating global sampling")
+            if debug:
+                print("Insufficient candidates, initiating global sampling")
             logging.info("Insufficient candidates, initiating global sampling")
             cur.execute(
                 f"""
@@ -300,7 +308,8 @@ def load_filtered_theorems(
                 (min_nodes, max_nodes, closest_clusters.tolist(), 5000),
             )
             random_batch = cur.fetchall()
-            print(f"Global sampling: Loaded {len(random_batch)} records")
+            if debug:
+                print(f"Global sampling: Loaded {len(random_batch)} records")
             logging.info(f"Global sampling: Loaded {len(random_batch)} records")
 
             with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
@@ -313,6 +322,7 @@ def load_filtered_theorems(
                         ),
                         total=len(random_batch),
                         desc="Global sampling WL score computation",
+                        disable=not debug,
                     )
                 )
             all_candidates.extend([r for r in results if r[1] > 0])
@@ -356,11 +366,13 @@ def load_filtered_theorems(
         )
 
         if index != -1:
-            print(f"'{target_name}' ranked at position {index + 1} (index {index})")
+            if debug:
+                print(f"'{target_name}' ranked at position {index + 1} (index {index})")
             if index + 1 > top_k:
                 return 0, False
         else:
-            print(f"'{target_name}' not in candidate list")
+            if debug:
+                print(f"'{target_name}' not in candidate list")
         filtered_results = all_candidates[: min(top_k, len(all_candidates))]
 
         # Compute WL statistics
@@ -379,7 +391,8 @@ def load_filtered_theorems(
             )
             print(f"Pre-filter candidates: {len(all_candidates)}")
             print(f"Post-filter candidates: {len(filtered_results)}")
-        print(f"Returning top-{top_k}: {len(filtered_results)} candidate theorems")
+        if debug:
+            print(f"Returning top-{top_k}: {len(filtered_results)} candidate theorems")
         logging.info(
             f"Returning top-{top_k}: {len(filtered_results)} candidate theorems"
         )

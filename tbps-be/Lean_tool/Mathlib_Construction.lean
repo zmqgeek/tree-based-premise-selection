@@ -1,9 +1,193 @@
+import Mathlib
 import Lean
 import Lean.Meta
 import Lean.Elab.Term
 import Lean.Elab.Command
 import Lean.Data.Json
 open Lean Elab Term Meta Json
+
+def normalizeInput (input : String) : String :=
+  let trimmed := input.trim
+  if trimmed.startsWith "⊢" then
+    trimmed.drop 1 |>.trim
+  else
+    trimmed
+
+def decodeEscapedNewlines (input : String) : String :=
+  input.replace "\\n" "\n"
+
+structure LocalDeclSpec where
+  userName : String
+  typeStr  : String
+  deriving Inhabited
+
+def trimTrailingEmptyLines : List String → List String
+  | [] => []
+  | line :: rest =>
+      let trimmedRest := trimTrailingEmptyLines rest
+      if trimmedRest.isEmpty && line.trim.isEmpty then [] else line :: trimmedRest
+
+def parseLocalDeclLine? (line : String) : Option LocalDeclSpec :=
+  match line.splitOn " : " with
+  | [] | [_] => none
+  | name :: tyParts =>
+      let userName := name.trim
+      let typeStr := String.intercalate " : " tyParts |>.trim
+      if userName.isEmpty || typeStr.isEmpty then none else some { userName, typeStr }
+
+def isIgnorableProofStateLine (line : String) : Bool :=
+  line.startsWith "case " || line == "no goals"
+
+def needsSanitization (name : String) : Bool :=
+  name.contains '✝'
+
+def insertRenamingByLength (item : String × String) : List (String × String) → List (String × String)
+  | [] => [item]
+  | head :: tail =>
+      if item.fst.length >= head.fst.length then
+        item :: head :: tail
+      else
+        head :: insertRenamingByLength item tail
+
+def sortRenamingsByLength (items : List (String × String)) : List (String × String) :=
+  items.foldr insertRenamingByLength []
+
+def normalizePrettyPrintedExpr (input : String) : String :=
+  input.replace "univ.pi" "Set.pi Set.univ"
+
+def applyRenamings (input : String) (renamings : List (String × String)) : String :=
+  let renamed := renamings.foldl (fun acc (oldName, newName) => acc.replace oldName newName) input
+  normalizePrettyPrintedExpr renamed
+
+def sanitizeProofState (decls : List LocalDeclSpec) (goal : String) : List LocalDeclSpec × String :=
+  let renamings :=
+    decls.enum.foldl
+      (fun acc (idx, decl) =>
+        if needsSanitization decl.userName then
+          acc.concat (decl.userName, s!"_ctx{idx}")
+        else
+          acc)
+      []
+      |> sortRenamingsByLength
+  let sanitizeDecl (decl : LocalDeclSpec) : LocalDeclSpec :=
+    let userName :=
+      match renamings.find? (fun (oldName, _) => oldName == decl.userName) with
+      | some (_, newName) => newName
+      | none => decl.userName
+    let typeStr := applyRenamings decl.typeStr renamings
+    { userName, typeStr }
+  let decls := decls.map sanitizeDecl
+  let goal := applyRenamings goal renamings
+  (decls, goal)
+
+def normalizeTypeLine (typeStr : String) : String :=
+  let ty := typeStr.replace "Type u_" "Type _"
+  ty.replace "Sort u_" "Sort _"
+
+def closingBracket? (c : Char) : Option Char :=
+  match c with
+  | '(' => some ')'
+  | '{' => some '}'
+  | '[' => some ']'
+  | _ => none
+
+def dropLeadingSpaces : List Char → List Char
+  | c :: cs => if c.isWhitespace then dropLeadingSpaces cs else c :: cs
+  | [] => []
+
+partial def consumeBracketed? (chars : List Char) : Option (String × List Char) :=
+  match chars with
+  | opening :: rest =>
+      match closingBracket? opening with
+      | none => none
+      | some closing =>
+          let rec loop (remaining : List Char) (depth : Nat) (acc : List Char) : Option (String × List Char) :=
+            match remaining with
+            | [] => none
+            | c :: cs =>
+                let depth :=
+                  if c == opening then depth + 1
+                  else if c == closing then depth - 1
+                  else depth
+                let acc := c :: acc
+                if c == closing && depth == 0 then
+                  some (String.mk acc.reverse, cs)
+                else
+                  loop cs depth acc
+          loop rest 1 [opening]
+  | [] => none
+
+partial def theoremHeaderToForall? (input : String) : Option String := do
+  let chars := input.trim.data
+  let rec parseBinders (remaining : List Char) (acc : List String) : Option String :=
+    let remaining := dropLeadingSpaces remaining
+    match remaining with
+    | [] => none
+    | ':' :: tail =>
+        if acc.isEmpty then
+          none
+        else
+          let goal := String.mk (dropLeadingSpaces tail) |>.trim
+          if goal.isEmpty then none else some ("∀ " ++ String.intercalate " " acc.reverse ++ ", " ++ goal)
+    | c :: _ =>
+        match closingBracket? c with
+        | none => none
+        | some _ =>
+            match consumeBracketed? remaining with
+            | none => none
+            | some (binder, tail) => parseBinders tail (binder :: acc)
+  parseBinders chars []
+
+def headConstName? (e : Expr) : Option Name :=
+  match e.getAppFn with
+  | Expr.const declName _ => some declName
+  | _ => none
+
+def isClassType (e : Expr) : CoreM Bool := do
+  let env ← getEnv
+  match headConstName? e with
+  | some declName => pure <| Lean.isClass env declName
+  | none => pure false
+
+def parseStringToExpr (input : String) : TermElabM Expr := do
+  let env ← getEnv
+  match Lean.Parser.runParserCategory env `term input with
+  | Except.ok stx => withAutoBoundImplicit do
+      withReader ({ · with ignoreTCFailures := true }) do
+        elabTerm stx none
+  | Except.error err => throwError s!"parser error: {err}"
+
+partial def withLocalDeclSpecs (decls : List LocalDeclSpec) (k : TermElabM Json) : TermElabM Json := do
+  match decls with
+  | [] => k
+  | decl :: rest =>
+      let typeExpr ← parseStringToExpr (normalizeTypeLine decl.typeStr)
+      let binderInfo := if (← isClassType typeExpr) then BinderInfo.instImplicit else BinderInfo.default
+      withLocalDecl (Name.mkSimple decl.userName) binderInfo typeExpr fun _ =>
+        withLocalDeclSpecs rest k
+
+def splitProofState (input : String) : Except String (List LocalDeclSpec × String) := do
+  let decoded := decodeEscapedNewlines input
+  let lines := trimTrailingEmptyLines (decoded.splitOn "\n")
+  if lines.isEmpty then
+    throw "input_expr.txt is empty"
+  let mut decls : List LocalDeclSpec := []
+  let mut goal? : Option String := none
+  for line in lines do
+    let trimmed := line.trim
+    if trimmed.isEmpty then
+      pure ()
+    else if isIgnorableProofStateLine trimmed then
+      pure ()
+    else if trimmed.startsWith "⊢" then
+      goal? := some (normalizeInput trimmed)
+    else
+      match parseLocalDeclLine? trimmed with
+      | some decl => decls := decls.concat decl
+      | none => throw s!"invalid local context line: {trimmed}"
+  let some goal := goal?
+    | throw "missing goal line starting with ⊢"
+  pure <| sanitizeProofState decls goal
 
 /-- 自定义表达式结构 -/
 inductive YourExpr where
@@ -92,24 +276,48 @@ partial def exprToYourExprIter (e : Expr) (maxDepth : Nat := 1000) : MetaM YourE
           stack := updatedParent :: stack.tail!
   unreachable!
 
-def parseStringToExpr (input : String) : TermElabM Expr := do
-  let env ← getEnv
-  match Lean.Parser.runParserCategory env `term input with
-  | Except.ok stx => elabTerm stx none
-  | Except.error err => throwError s!"parser error: {err}"
+def parseSingleExprWithFallback (inputStr : String) : TermElabM (String × Expr) := do
+  let normalized := normalizeInput inputStr
+  try
+    let e ← parseStringToExpr normalized
+    pure (normalized, e)
+  catch _ =>
+    match theoremHeaderToForall? normalized with
+    | some rewritten =>
+        let e ← parseStringToExpr rewritten
+        pure (rewritten, e)
+    | none => throwError "parser error: unsupported theorem header format; use a term like `∀ ...`, a theorem header, or a proof state with `⊢`"
 
 def processSingleProp (inputStr : String) : TermElabM Json := do
-  let e ← parseStringToExpr inputStr
+  let (normalized, e) ← parseSingleExprWithFallback inputStr
   let e := (← instantiateMVars e)
   let dbgStr := e.dbgToString
   let yourExpr ← exprToYourExprIter e 1000
   let resultJson : Json := Json.mkObj [
-    ("input_str", Json.str inputStr),
+    ("input_str", Json.str normalized),
     ("expr_dbg", Json.str dbgStr),
     ("your_expr", toJson yourExpr),
     ("expr_cse_json", Json.null)
   ]
   pure resultJson
+
+def processProofState (inputStr : String) : TermElabM Json := do
+  let (decls, goal) ←
+    match splitProofState inputStr with
+    | .ok result => pure result
+    | .error err => throwError err
+  withLocalDeclSpecs decls do
+    let e ← parseStringToExpr goal
+    let e := (← instantiateMVars e)
+    let dbgStr := e.dbgToString
+    let yourExpr ← exprToYourExprIter e 1000
+    let resultJson : Json := Json.mkObj [
+      ("input_str", Json.str goal),
+      ("expr_dbg", Json.str dbgStr),
+      ("your_expr", toJson yourExpr),
+      ("expr_cse_json", Json.null)
+    ]
+    pure resultJson
 
 
 syntax (name := parseAndWriteCmd) "parse_and_write " str str : command
@@ -120,7 +328,8 @@ elab_rules : command
   let outPath : String := outS.getString
   let inputStr ← IO.FS.readFile inPath
   let inputStr := inputStr.trim
-  let json ← Lean.Elab.Command.runTermElabM (fun _ => processSingleProp inputStr)
+  let json ← Lean.Elab.Command.runTermElabM (fun _ =>
+    if inputStr.contains '⊢' then processProofState inputStr else processSingleProp inputStr)
   logInfo m!"[parse_and_write] input = {inPath}, output = {outPath}"
   IO.FS.writeFile outPath (toString json)
 
@@ -130,6 +339,7 @@ def runViaLeanSubprocess (inPath outPath : String) : IO Unit := do
   let thisModule := "Mathlib_Construction"
   let content :=
 s!"import {thisModule}
+open Matroid
 set_option maxRecDepth 100000
 parse_and_write \"{inPath}\" \"{outPath}\"
 "

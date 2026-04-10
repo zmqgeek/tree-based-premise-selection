@@ -169,7 +169,9 @@ def calculate_overall_metrics(all_ranks):
     print(f"MRR: {mrr:.4f}")
 
 
-def process_single_prop(target_name: str, target_expr: YourExpr, output_file: str):
+def process_single_prop(
+    target_name: str, target_expr: YourExpr, output_file: str, verbose: bool = True
+):
     """Process a single proposition and append results to a CSV file."""
     start_time = time.time()
 
@@ -178,8 +180,9 @@ def process_single_prop(target_name: str, target_expr: YourExpr, output_file: st
     target_node_count = count_nodes(target_tree)
     top_k = 1500  # 8500
 
-    print("-" * 50)
-    print(target_node_count)
+    if verbose:
+        print("-" * 50)
+        print(target_node_count)
     node_ratio = 1.2  # 1.2
     if target_node_count >= 600:
         node_ratio = 1.8
@@ -221,6 +224,7 @@ def process_single_prop(target_name: str, target_expr: YourExpr, output_file: st
             total=len(future_to_name),
             desc=f"Processing {target_name}",
             unit="thm",
+            disable=not verbose,
         ):
             result = future.result()
             if result is not None:
@@ -300,16 +304,19 @@ def process_single_prop(target_name: str, target_expr: YourExpr, output_file: st
     elapsed_time = end_time - start_time
 
     # Print summary statistics
-    print(f"\nResults for '{target_name}':")
-    print(f"Processed {len(results)} valid theorems in {elapsed_time:.2f} seconds.")
-    if results:
-        print(f"Top Edit Similarity: {results[0][1]:.4f}")
-        print(f"Top WL Score: {results[0][2]:.4f}")
-        print(f"Top 5 Theorems with Ranks:")
-        for i, (name, similarity, wl_score, rank) in enumerate(ranked_results[:5], 1):
-            print(
-                f"{rank}. {name} => Edit Similarity: {similarity:.4f}, WL Score: {wl_score:.4f}"
-            )
+    if verbose:
+        print(f"\nResults for '{target_name}':")
+        print(f"Processed {len(results)} valid theorems in {elapsed_time:.2f} seconds.")
+        if results:
+            print(f"Top Edit Similarity: {results[0][1]:.4f}")
+            print(f"Top WL Score: {results[0][2]:.4f}")
+            print(f"Top 5 Theorems with Ranks:")
+            for i, (name, similarity, wl_score, rank) in enumerate(
+                ranked_results[:5], 1
+            ):
+                print(
+                    f"{rank}. {name} => Edit Similarity: {similarity:.4f}, WL Score: {wl_score:.4f}"
+                )
 
     # Check target theorem’s rank
     if target_entry:
@@ -318,11 +325,13 @@ def process_single_prop(target_name: str, target_expr: YourExpr, output_file: st
             target_entry[2],
             target_entry[3],
         )
-        print(
-            f"Target '{target_name}' rank: {target_rank}, Edit Similarity: {target_similarity:.4f}, WL Score: {target_wl_score:.4f}"
-        )
+        if verbose:
+            print(
+                f"Target '{target_name}' rank: {target_rank}, Edit Similarity: {target_similarity:.4f}, WL Score: {target_wl_score:.4f}"
+            )
     else:
-        print(f"Target '{target_name}' not found in results.")
+        if verbose:
+            print(f"Target '{target_name}' not found in results.")
         with open("not_found_in_results", "a", encoding="utf-8", newline="") as f:
             f.writelines(f"Target '{target_name}' not found in results.\n")
         return top_k

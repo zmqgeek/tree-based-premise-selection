@@ -11,10 +11,6 @@ pkgs.mkShell {
     ruff
     ty
 
-    nodejs_24
-    pnpm
-    biome
-
     elan
   ];
 

@@ -1,1 +1,1 @@
-1 + 1 = 2
+IsCoprime ((v v* A.1) 0) ((v v* A.1) 1) := by obtain <g, hg> := hab.exists_SL2_row 0 have : v = g 0 := funext fun t => by { fin_cases t <;> tauto } simpa only [this] using isCoprime_row (g * A) 0

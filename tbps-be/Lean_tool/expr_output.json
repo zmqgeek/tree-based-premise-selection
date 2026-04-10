@@ -1,51 +1,10 @@
 {"your_expr":
- {"app":
-  {"fn":
-   {"app":
-    {"fn":
-     {"app":
-      {"fn":
-       {"const":
-        {"us": ["Lean.Level.succ (Lean.Level.mvar (Lean.Name.mkNum `_uniq 2))"],
-         "declName": "Eq"}},
-       "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 71"}}}},
-     "arg":
-     {"app":
-      {"fn":
-       {"app":
-        {"fn":
-         {"app":
-          {"fn":
-           {"app":
-            {"fn":
-             {"app":
-              {"fn":
-               {"app":
-                {"fn":
-                 {"const":
-                  {"us":
-                   ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 4)",
-                    "Lean.Level.mvar (Lean.Name.mkNum `_uniq 3)",
-                    "Lean.Level.mvar (Lean.Name.mkNum `_uniq 2)"],
-                   "declName": "HAdd.hAdd"}},
-                 "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 61"}}}},
-               "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 62"}}}},
-             "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 71"}}}},
-           "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 64"}}}},
-         "arg":
-         {"app":
-          {"fn":
-           {"app":
-            {"fn":
-             {"app":
-              {"fn":
-               {"const":
-                {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 4)"],
-                 "declName": "OfNat.ofNat"}},
-               "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 61"}}}},
-             "arg": {"lit": {"literal": "Lean.Literal.natVal 1"}}}},
-           "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 8"}}}}}},
-       "arg":
+ {"forallE":
+  {"body":
+   {"forallE":
+    {"body":
+     {"forallE":
+      {"body":
        {"app":
         {"fn":
          {"app":
@@ -53,25 +12,113 @@
            {"app":
             {"fn":
              {"const":
-              {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 3)"],
-               "declName": "OfNat.ofNat"}},
-             "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 62"}}}},
-           "arg": {"lit": {"literal": "Lean.Literal.natVal 1"}}}},
-         "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 19"}}}}}}}},
-   "arg":
-   {"app":
-    {"fn":
+              {"us":
+               ["Lean.Level.max (Lean.Level.succ (Lean.Level.zero)) (Lean.Level.mvar (Lean.Name.mkNum `_uniq 37))"],
+               "declName": "Eq"}},
+             "arg":
+             {"app":
+              {"fn":
+               {"app":
+                {"fn":
+                 {"const":
+                  {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 37)"],
+                   "declName": "Subtype"}},
+                 "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}}}},
+               "arg":
+               {"lam":
+                {"body":
+                 {"app":
+                  {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 43"}},
+                   "arg": {"bvar": {"deBruijnIndex": 0}}}},
+                 "binderType":
+                 {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}},
+                 "binderName": "x",
+                 "binderInfo": "Lean.BinderInfo.default"}}}}}},
+           "arg": {"bvar": {"deBruijnIndex": 2}}}},
+         "arg":
+         {"app":
+          {"fn":
+           {"app":
+            {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 152"}},
+             "arg": {"bvar": {"deBruijnIndex": 2}}}},
+           "arg": {"bvar": {"deBruijnIndex": 1}}}}}},
+       "binderType":
+       {"app":
+        {"fn":
+         {"app":
+          {"fn":
+           {"app":
+            {"fn":
+             {"const":
+              {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 58)"],
+               "declName": "Eq"}},
+             "arg":
+             {"app":
+              {"fn":
+               {"app":
+                {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 146"}},
+                 "arg": {"bvar": {"deBruijnIndex": 1}}}},
+               "arg": {"bvar": {"deBruijnIndex": 0}}}}}},
+           "arg":
+           {"app":
+            {"fn":
+             {"app":
+              {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 148"}},
+               "arg": {"bvar": {"deBruijnIndex": 1}}}},
+             "arg": {"bvar": {"deBruijnIndex": 0}}}}}},
+         "arg":
+         {"app":
+          {"fn":
+           {"app":
+            {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 150"}},
+             "arg": {"bvar": {"deBruijnIndex": 1}}}},
+           "arg": {"bvar": {"deBruijnIndex": 0}}}}}},
+       "binderName": "a._@..__parse_and_write_tmp._hyg.61",
+       "binderInfo": "Lean.BinderInfo.default"}},
+     "binderType":
      {"app":
       {"fn":
        {"app":
         {"fn":
          {"const":
-          {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 2)"],
-           "declName": "OfNat.ofNat"}},
-         "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 71"}}}},
-       "arg": {"lit": {"literal": "Lean.Literal.natVal 2"}}}},
-     "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 40"}}}}}},
- "input_str": "1 + 1 = 2",
+          {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 37)"],
+           "declName": "Subtype"}},
+         "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}}}},
+       "arg":
+       {"lam":
+        {"body":
+         {"app":
+          {"fn":
+           {"app":
+            {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 153"}},
+             "arg": {"bvar": {"deBruijnIndex": 1}}}},
+           "arg": {"bvar": {"deBruijnIndex": 0}}}},
+         "binderType": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}},
+         "binderName": "x",
+         "binderInfo": "Lean.BinderInfo.default"}}}},
+     "binderName": "a2",
+     "binderInfo": "Lean.BinderInfo.implicit"}},
+   "binderType":
+   {"app":
+    {"fn":
+     {"app":
+      {"fn":
+       {"const":
+        {"us": ["Lean.Level.mvar (Lean.Name.mkNum `_uniq 37)"],
+         "declName": "Subtype"}},
+       "arg": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}}}},
+     "arg":
+     {"lam":
+      {"body":
+       {"app":
+        {"fn": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 43"}},
+         "arg": {"bvar": {"deBruijnIndex": 0}}}},
+       "binderType": {"mvar": {"mvarId": "Lean.Name.mkNum `_uniq 38"}},
+       "binderName": "x",
+       "binderInfo": "Lean.BinderInfo.default"}}}},
+   "binderName": "a1",
+   "binderInfo": "Lean.BinderInfo.implicit"}},
+ "input_str": "forall {a1 a2 : {x // p x}}, val a1 = val a2 -> a1 = a2",
  "expr_dbg":
- "Eq.{succ ?_uniq.2} ?_uniq.71 (HAdd.hAdd.{?_uniq.4, ?_uniq.3, ?_uniq.2} ?_uniq.61 ?_uniq.62 ?_uniq.71 ?_uniq.64 (OfNat.ofNat.{?_uniq.4} ?_uniq.61 1 ?_uniq.8) (OfNat.ofNat.{?_uniq.3} ?_uniq.62 1 ?_uniq.19)) (OfNat.ofNat.{?_uniq.2} ?_uniq.71 2 ?_uniq.40)",
+ "forall {a1 : Subtype.{?_uniq.37} ?_uniq.38 (fun (x : ?_uniq.38) => ?_uniq.43 x)} {a2 : Subtype.{?_uniq.37} ?_uniq.38 (fun (x : ?_uniq.38) => ?_uniq.153 a1 x)}, (Eq.{?_uniq.58} (?_uniq.146 a1 a2) (?_uniq.148 a1 a2) (?_uniq.150 a1 a2)) -> (Eq.{max 1 ?_uniq.37} (Subtype.{?_uniq.37} ?_uniq.38 (fun (x : ?_uniq.38) => ?_uniq.43 x)) a1 (?_uniq.152 a1 a2))",
  "expr_cse_json": null}
