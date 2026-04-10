@@ -1,3 +1,11 @@
+"""WL 粗筛阶段的数据库与打分工具。
+
+这个模块负责：
+1. 根据目标表达式生成 WL 编码；
+2. 从数据库中筛出规模接近的 theorem；
+3. 计算 WL 相似度并返回 top-k 候选。
+"""
+
 import json
 import numpy as np
 import psycopg2
@@ -18,16 +26,7 @@ from search_app.WL_embedding.db_utils import connect_to_db, DB_CONFIG
 
 
 def check_name_in_batch(batch: list, target_name: str) -> bool:
-    """
-    Check if a specific name exists in the current batch of records.
-
-    Args:
-        batch: List of tuples from database query, where each tuplename, wl_encoding)
-        target_name: The name to search for in the batch
-
-    Returns:
-        bool: True if name exists in batch, False otherwise
-    """
+    """调试用：检查某个 theorem 是否落在当前 batch 中。"""
     return any(record[0] == target_name for record in batch)
 
 
@@ -37,6 +36,7 @@ def wl_to_vector(
     feature_weights: dict = None,
     max_features: int = 5000,
 ) -> np.ndarray:
+    """把 WL 编码映射成固定维度向量，供聚类模型使用。"""
     vector = np.zeros(min(len(feature_map), max_features))
     for key, count in wl_encoding.items():
         if key in feature_map:
@@ -48,6 +48,7 @@ def wl_to_vector(
 
 
 def load_kmeans_model(n_clusters: int = 2000):
+    """加载离线训练好的聚类模型及其配套特征映射。"""
     model_path = "kmeans_model.pkl"
     feature_map_path = "feature_map.pkl"
     feature_weights_path = "feature_weights.pkl"
@@ -68,6 +69,7 @@ def load_kmeans_model(n_clusters: int = 2000):
 
 
 def compute_wl_score(item: tuple[str, str], target_encoding: dict) -> tuple[str, float]:
+    """计算候选 theorem 与目标 theorem 的 WL 相似度。"""
     name, wl_encoding_json = item
     try:
         wl_encoding = wl_encoding_json
@@ -82,6 +84,7 @@ def compute_wl_score(item: tuple[str, str], target_encoding: dict) -> tuple[str,
 def compute_wl_score_new(
     item: tuple[str, str, str], simptree, target_encoding: dict
 ) -> tuple[str, float]:
+    """新版粗评分：WL 分数，可选叠加一个轻量结构分数。"""
     name, wl_encoding_json, thmtree = item
     thmtree = your_expr_to_treenode(
         simplify_forall_expr_iter(deserialize_expr(thmtree))
@@ -91,6 +94,7 @@ def compute_wl_score_new(
         # print(wl_encoding)
         wl_score = compute_wl_kernel(target_encoding, wl_encoding)
         s = can_t1_collapse_match_t2_soft(simptree, thmtree)
+        # 这里预留了把结构分数混入 WL 分数的空间；当前 alpha=1 表示只用 WL。
         alpha = 1
         wl_score = alpha * wl_score + (1 - alpha) * s
         # print(wl_score)
@@ -113,34 +117,14 @@ def load_filtered_theorems(
     wl_iterations: int = 5,  # New parameter: Number of WL iterations
     debug: bool = False,
 ):
-    """
-    Load the top-k theorems filtered by node count and (optionally) clustering, ranked by WL score.
-
-    Args:
-        target_name: Name of the target theorem
-        database_name: Source database table name
-        target_expr: Target expression
-        node_ratio: Node count filtering ratio
-        node_diff: Absolute node count difference
-        batch_size: Number of records to process per batch
-        top_k: Number of top results to return
-        n_closest_clusters: Number of closest clusters to consider (used if use_clustering=True)
-        use_clustering: Whether to use clustering model for filtering
-        wl_iterations: Number of WL iterations to determine the WL encoding column
-        debug: Whether to print debug information
-
-    Returns:
-        tuple: (filtered_results, wl_stats)
-    """
-    # Compute node count and WL encoding for the target tree
+    """加载目标 theorem 的 WL top-k 候选，并返回统计信息。"""
+    # 先把目标表达式转成树并生成 WL 编码。
     try:
         simptree = simplify_forall_expr_iter(target_expr)
         target_tree = your_expr_to_treenode(simptree)
 
-        # target_node_count = count_nodes(target_tree)
         target_simp_node_count = count_nodes(target_tree)
         target_node_count = target_simp_node_count
-        # target_tree = simptree
         target_encoding, _ = compute_wl_encoding(target_tree, max_h=wl_iterations)
         logging.info(
             f"Target tree node count: {target_node_count}, WL encoding: {list(target_encoding.items())[:10]}"
@@ -151,7 +135,7 @@ def load_filtered_theorems(
         logging.error(f"Failed to generate target tree: {e}")
         return [], {"wl_min": 0.0, "wl_max": 0.0, "wl_avg": 0.0}
 
-    # Calculate node count range
+    # 用节点规模限制候选范围，避免明显不相干的 theorem 混进来。
     min_nodes = min(target_node_count / node_ratio, target_node_count - node_diff)
     min_nodes = max(0, min_nodes)
     max_nodes = max(target_node_count * node_ratio, target_node_count + node_diff)
@@ -165,11 +149,11 @@ def load_filtered_theorems(
         conn = connect_to_db()
         cur = conn.cursor()
 
-        # Dynamically generate WL encoding column name based on wl_iterations
+        # 不同 WL 迭代深度写在不同列里，这里按参数动态选列。
         wl_column = f"w.simp_wl_encode_{wl_iterations}"
 
         if use_clustering:
-            # Load clustering model
+            # 可选：先用聚类模型缩小检索范围。
             try:
                 kmeans, feature_map, feature_weights, pca = load_kmeans_model()
             except FileNotFoundError as e:
@@ -178,7 +162,7 @@ def load_filtered_theorems(
                 logging.error(str(e))
                 return [], {"wl_min": 0.0, "wl_max": 0.0, "wl_avg": 0.0}
 
-            # Predict target cluster
+            # 先估计目标 theorem 最接近的若干簇。
             target_vector = wl_to_vector(
                 target_encoding, feature_map, feature_weights, max_features=5000
             )
@@ -189,7 +173,6 @@ def load_filtered_theorems(
                 f"Closest {n_closest_clusters} clusters: {closest_clusters.tolist()}"
             )
 
-            # Query total theorems matching node count and clusters
             cur.execute(
                 f"""
                 SELECT COUNT(*)
@@ -202,7 +185,6 @@ def load_filtered_theorems(
                 (min_nodes, max_nodes, closest_clusters.tolist()),
             )
         else:
-            # Query total theorems matching node count only
             cur.execute(
                 f"""
                 SELECT COUNT(*)
@@ -222,7 +204,7 @@ def load_filtered_theorems(
             f"Filtered by node count{' and clustering' if use_clustering else ''}: {total_filtered} candidate theorems"
         )
 
-        # Load in batches
+        # 逐 batch 读取候选，并并行计算 WL 粗分。
         for offset in range(0, total_filtered, batch_size):
             if use_clustering:
                 cur.execute(
@@ -270,7 +252,6 @@ def load_filtered_theorems(
                     print(f"Did not find {target_name} in current batch")
                     logging.info(f"Did not find {target_name} in current batch")
 
-            # Compute WL scores in parallel
             with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
                 results = list(
                     tqdm(
@@ -287,9 +268,9 @@ def load_filtered_theorems(
                 )
             all_candidates.extend(
                 [r for r in results if r[1] >= 0]
-            )  # Keep only non-zero scores
+            )
 
-        # Global sampling if clustering is used and candidates are insufficient
+        # 如果启用了聚类但候选还是太少，再做一次全局补样。
         if use_clustering and total_filtered < top_k:
             if debug:
                 print("Insufficient candidates, initiating global sampling")
@@ -327,7 +308,6 @@ def load_filtered_theorems(
                 )
             all_candidates.extend([r for r in results if r[1] > 0])
 
-        # Debug samples when clustering is used
         if debug and use_clustering:
             for cluster_id in closest_clusters[:2]:
                 cur.execute(
@@ -354,7 +334,7 @@ def load_filtered_theorems(
         cur.close()
         conn.close()
 
-        # Sort and take top_k
+        # 最终按 WL 分数排序，并截取 top-k。
         all_candidates.sort(key=lambda x: x[1], reverse=True)
         index = next(
             (
@@ -375,7 +355,7 @@ def load_filtered_theorems(
                 print(f"'{target_name}' not in candidate list")
         filtered_results = all_candidates[: min(top_k, len(all_candidates))]
 
-        # Compute WL statistics
+        # 返回一些统计信息，便于观察粗筛阶段的效果。
         wl_scores = [x[1] for x in filtered_results] if filtered_results else [0.0]
         wl_stats = {
             "wl_min": min(wl_scores),
@@ -411,6 +391,7 @@ def check_target_existence(
     target_node_count: int = None,
     node_ratio: float = 1.2,
 ):
+    """调试工具：检查目标 theorem 在过滤前后是否还存在。"""
     try:
         conn = psycopg2.connect(**DB_CONFIG)
         cur = conn.cursor()

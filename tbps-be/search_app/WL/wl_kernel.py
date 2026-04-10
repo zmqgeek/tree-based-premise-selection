@@ -1,10 +1,12 @@
-# wl_kernel.py
+"""旧版 WL kernel 工具函数。"""
+
 from collections import defaultdict
 from typing import Dict
 import hashlib
 
 
 def initialize_labels(tree_node) -> dict[int, str]:
+    """保留完整节点标签的初始化方式。"""
     labels = {}
 
     def traverse(node, node_id=0, depth=0):
@@ -20,7 +22,8 @@ def initialize_labels(tree_node) -> dict[int, str]:
 
 
 def initialize_labels_new(tree_node) -> dict[int, str]:
-    labels: Dict[int, str] = {}  # Explicit type hint for dictionary
+    """对常见叶子标签做归并后的初始化方式。"""
+    labels: Dict[int, str] = {}
 
     simplify_label_prefixes = ("BVar", "FVar", "MVar", "Sort", "Const")
 
@@ -44,6 +47,7 @@ def initialize_labels_new(tree_node) -> dict[int, str]:
 
 
 def wl_iteration(tree_node, labels: dict[int, str]) -> dict[int, str]:
+    """执行一轮 WL 重新标号。"""
     new_labels = {}
 
     def traverse(node, node_id=0):
@@ -66,6 +70,7 @@ def wl_iteration(tree_node, labels: dict[int, str]) -> dict[int, str]:
 
 
 def get_label_histogram(labels: Dict[int, str]) -> Dict[str, int]:
+    """统计标签频次。"""
     histogram = defaultdict(int)
     for label in labels.values():
         histogram[label] += 1
@@ -73,14 +78,15 @@ def get_label_histogram(labels: Dict[int, str]) -> Dict[str, int]:
 
 
 def compute_wl_kernel(hist1: Dict[str, int], hist2: Dict[str, int]) -> float:
+    """计算两个标签直方图的点积。"""
     kernel_value = 0.0
     for label in set(hist1.keys()) & set(hist2.keys()):
         kernel_value += hist1[label] * hist2[label]
     return kernel_value
 
 
-# wl_kernel.py
 def wl_kernel(tree1, tree2, iterations: int = 2, debug: bool = False) -> float:
+    """对两棵树执行多轮 WL kernel 计算。"""
     labels1 = initialize_labels(tree1)
     labels2 = initialize_labels(tree2)
 

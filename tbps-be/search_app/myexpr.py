@@ -1,41 +1,54 @@
+"""Lean 表达式在 Python 侧的轻量表示。
+
+Lean 端会把表达式导出成 JSON，这个模块负责在 Python 侧反序列化、
+再序列化，以及做一些结构层面的简化。
+"""
+
 from dataclasses import dataclass
 from typing import List, Union
 
 
 @dataclass
 class BVar:
+    """绑定变量（de Bruijn 索引形式）。"""
     deBruijnIndex: int
 
 
 @dataclass
 class FVar:
+    """自由变量。"""
     fvarId: str
 
 
 @dataclass
 class MVar:
+    """元变量。"""
     mvarId: str
 
 
 @dataclass
 class Sort:
+    """Sort / Type 层级。"""
     u: str
 
 
 @dataclass
 class Const:
+    """常量声明引用。"""
     declName: str
     us: List[str]
 
 
 @dataclass
 class App:
+    """函数应用。"""
     fn: "YourExpr"
     arg: "YourExpr"
 
 
 @dataclass
 class Lam:
+    """lambda 抽象。"""
     binderName: str
     binderType: "YourExpr"
     body: "YourExpr"
@@ -44,6 +57,7 @@ class Lam:
 
 @dataclass
 class ForallE:
+    """全称量词。"""
     binderName: str
     binderType: "YourExpr"
     body: "YourExpr"
@@ -52,6 +66,7 @@ class ForallE:
 
 @dataclass
 class LetE:
+    """let 绑定。"""
     declName: str
     type: "YourExpr"
     value: "YourExpr"
@@ -61,17 +76,20 @@ class LetE:
 
 @dataclass
 class Lit:
+    """字面量。"""
     literal: str
 
 
 @dataclass
 class MData:
+    """Lean 元数据包装节点。"""
     data: str
     expr: "YourExpr"
 
 
 @dataclass
 class Proj:
+    """结构体字段投影。"""
     typeName: str
     idx: int
     struct: "YourExpr"
@@ -83,6 +101,7 @@ YourExpr = Union[
 
 
 def serialize_expr(expr: YourExpr) -> dict:
+    """把内部表达式对象转回 JSON 友好的 dict。"""
     if isinstance(expr, BVar):
         return {"bvar": {"deBruijnIndex": expr.deBruijnIndex}}
     elif isinstance(expr, FVar):
@@ -140,6 +159,7 @@ def serialize_expr(expr: YourExpr) -> dict:
 
 
 def deserialize_expr(data: dict) -> YourExpr:
+    """把 Lean 导出的 JSON 还原成 Python 侧表达式对象。"""
     expr_type = list(data.keys())[0]
     value = data[expr_type]
     if expr_type == "bvar":
@@ -194,6 +214,7 @@ def deserialize_expr(data: dict) -> YourExpr:
 
 
 def simplify_forall_expr(expr: YourExpr) -> YourExpr:
+    """尽量去掉对检索帮助不大的平凡 forall binder 类型信息。"""
     if isinstance(expr, ForallE):
         if isinstance(expr.binderType, (BVar, FVar, MVar, Sort, Const)):
             return simplify_forall_expr(expr.body)
@@ -237,6 +258,7 @@ def simplify_forall_expr(expr: YourExpr) -> YourExpr:
 
 
 def simplify_forall_expr_iter(expr: YourExpr) -> YourExpr:
+    """重复应用 `simplify_forall_expr`，直到表达式稳定。"""
     expr_new = simplify_forall_expr(expr)
     if expr_new != expr:
         return simplify_forall_expr_iter(expr_new)
@@ -244,11 +266,13 @@ def simplify_forall_expr_iter(expr: YourExpr) -> YourExpr:
 
 
 def simplify_lean_expr(expr: YourExpr) -> YourExpr:
+    """进一步清理 Lean 展开后带来的噪声结构。"""
     if isinstance(expr, App):
         simplified_fn = simplify_lean_expr(expr.fn)
         simplified_arg = simplify_lean_expr(expr.arg)
 
         def is_noise_const(e: YourExpr) -> bool:
+            # 这些常量大多来自实例/转换包装，对结构检索帮助有限。
             return isinstance(e, Const) and (
                 "inst" in e.declName
                 or ".to" in e.declName

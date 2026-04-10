@@ -1,3 +1,9 @@
+"""批量评测入口。
+
+这个脚本会从 `mathlib_filtered` 中取出目标定理，调用检索主流程，
+并把每个查询的结果和最终汇总指标写到文件里。
+"""
+
 import argparse
 import json
 import math
@@ -5,6 +11,7 @@ from pathlib import Path
 
 
 def parse_args():
+    """解析命令行参数。"""
     parser = argparse.ArgumentParser(
         description="Batch evaluation for theorem retrieval on mathlib_filtered"
     )
@@ -41,6 +48,7 @@ def parse_args():
 
 
 def load_targets(limit: int | None, offset: int):
+    """从数据库中加载待评测目标。"""
     import psycopg2
 
     from search_app.WL_embedding.db_utils import DB_CONFIG
@@ -76,6 +84,7 @@ def load_targets(limit: int | None, offset: int):
 
 
 def normalize_expr_json(expr_json):
+    """把数据库里的 JSON/字符串统一还原成内部表达式对象。"""
     from search_app.myexpr import deserialize_expr
 
     if expr_json is None or expr_json == "null":
@@ -86,6 +95,7 @@ def normalize_expr_json(expr_json):
 
 
 def compute_metrics(all_ranks):
+    """根据每个目标定理的排名计算整体检索指标。"""
     total_queries = len(all_ranks)
     k_values = [1, 5, 10]
     metrics = {"total_queries": total_queries}
@@ -120,6 +130,7 @@ def compute_metrics(all_ranks):
 
 
 def print_metrics(metrics):
+    """把聚合指标打印到终端。"""
     print("\n=== Retrieval Metrics ===")
     print(f"Total queries: {metrics['total_queries']}")
     for k in [1, 5, 10]:
@@ -131,11 +142,13 @@ def print_metrics(metrics):
 
 
 def reset_output_file(path: Path):
+    """若输出文件已存在，则先删除，避免新旧结果混在一起。"""
     if path.exists():
         path.unlink()
 
 
 def main():
+    """批量评测主入口。"""
     args = parse_args()
 
     from tqdm import tqdm
@@ -145,6 +158,7 @@ def main():
     output_path = Path(args.output_file)
     metrics_path = Path(args.metrics_file)
 
+    # 每次评测都重新生成结果文件。
     reset_output_file(output_path)
     if metrics_path.exists():
         metrics_path.unlink()
@@ -160,6 +174,7 @@ def main():
         if target_expr is None:
             continue
 
+        # `verbose-targets` 用于定位单条目标的详细检索行为。
         if args.verbose_targets:
             print(f"[{index}/{len(targets)}] Evaluating {target_name}")
             print(statement_str[:120])
@@ -173,6 +188,7 @@ def main():
         all_ranks.append((target_name, target_rank))
 
     metrics = compute_metrics(all_ranks)
+    # 指标既打印也落盘，便于后续画图/汇总。
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     print_metrics(metrics)
     print(f"\nSaved per-query results to {output_path}")

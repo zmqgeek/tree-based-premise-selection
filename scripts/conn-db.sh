@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -eu -o pipefail
 
+# 进入容器内的 PostgreSQL，方便手工查看表和数据。
 docker exec -it \
   tbps-postgres \
     psql \

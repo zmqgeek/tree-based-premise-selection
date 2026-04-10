@@ -1,3 +1,9 @@
+"""预计算并写回 WL 编码。
+
+这个脚本主要用于离线预处理，把 theorem 表达式转换成 WL 特征，
+然后存回数据库中的 `wl_encodings_new`。
+"""
+
 from multiprocessing import Pool, cpu_count
 from tqdm import tqdm
 import json
@@ -9,6 +15,7 @@ from WL_embedding.wl_kernel import compute_wl_encoding
 
 
 def process_theorem(args):
+    """处理单条 theorem，计算给定深度 k 的 WL 编码。"""
     theorem, k = args
     theorem_name, expr_json = theorem
     try:
@@ -23,6 +30,7 @@ def process_theorem(args):
 
 
 def process_theorems_batch(theorems, k, num_processes=None):
+    """并行处理一个 batch 的 theorem。"""
     if num_processes is None:
         num_processes = cpu_count()
     with Pool(processes=num_processes) as pool:
@@ -44,6 +52,7 @@ def process_theorems_batch(theorems, k, num_processes=None):
 
 
 def ensure_column_exists(conn, table_name, column_name, column_type="jsonb"):
+    """确保目标表里存在指定列。"""
     cursor = conn.cursor()
     cursor.execute(
         """
@@ -61,6 +70,7 @@ def ensure_column_exists(conn, table_name, column_name, column_type="jsonb"):
 
 
 def preprocess_theorems(table_name, k, batch_size=10000, num_processes=None):
+    """按批读取 theorem，计算 WL 编码并写回数据库。"""
     conn = connect_to_db()
     if conn is None:
         return
@@ -82,6 +92,7 @@ def preprocess_theorems(table_name, k, batch_size=10000, num_processes=None):
             cursor = conn.cursor()
             for theorem_name, serialized_encoding, depth in theorem_results:
                 try:
+                    # 每个 theorem_name 对应一行，直接更新对应的 WL 列。
                     cursor.execute(
                         f"""
                         UPDATE wl_encodings_new
@@ -103,6 +114,6 @@ def preprocess_theorems(table_name, k, batch_size=10000, num_processes=None):
 
 
 if __name__ == "__main__":
-    # 1，3，5,10,20, 40, 80
+    # 常用的 WL 深度实验值：1, 3, 5, 10, 20, 40, 80
     k = 80
     preprocess_theorems("mathlib_filtered", k, batch_size=5000, num_processes=2)

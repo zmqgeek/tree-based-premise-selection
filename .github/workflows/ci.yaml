@@ -7,6 +7,8 @@ on:
 
 jobs:
   build-and-check:
+    # 中文说明：
+    # CI 现在只验证“评测主线”是否能跑通，不再跑已删除的 web/server 流程。
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -17,13 +19,17 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
 
       - name: Pull Git LFS assets
+        # 拉取 SQL dump 等大文件资源。
         run: nix develop --command git lfs pull
 
       - name: Import bundled database dumps
+        # 启动数据库并导入打包好的数据。
         run: nix develop --command ./scripts/import-data.sh
 
       - name: Verify local evaluation environment
+        # 提前检查 Docker、Lean、数据库、Python 依赖是否齐全。
         run: nix develop --command ./scripts/check-env.sh
 
       - name: Run evaluation smoke test
+        # 用一个最小评测作为端到端冒烟测试。
         run: nix develop --command ./scripts/run-eval.sh --limit 1

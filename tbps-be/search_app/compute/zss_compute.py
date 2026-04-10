@@ -1,3 +1,9 @@
+"""树结构相似度工具。
+
+这里把内部表达式表示转换成树，再计算编辑距离、常量名重叠度，
+以及一个更宽松的“可塌缩匹配”分数。
+"""
+
 from typing import List, Set
 import re
 import zss
@@ -19,6 +25,7 @@ from search_app.myexpr import (
 
 
 class TreeNode:
+    """项目内部统一使用的树节点。"""
     def __init__(self, label: str, children: List["TreeNode"] = None):
         self.label = label  # 节点的标签，例如 "App" 或 "Lam(x)"
         self.children = children if children else []  # 子节点列表
@@ -36,13 +43,14 @@ class TreeNode:
 
 
 def calculate_tree_depth(node: TreeNode) -> int:
+    """计算树深度。"""
     if not node.get_children():
         return 0
     return 1 + max(calculate_tree_depth(child) for child in node.get_children())
 
 
-# 将 YourExpr 转换为 TreeNode
 def your_expr_to_treenode(expr: YourExpr) -> TreeNode:
+    """把内部表达式递归转换成 `TreeNode`。"""
     label = type(expr).__name__
     if isinstance(expr, BVar):
         label += f"({expr.deBruijnIndex})"
@@ -91,12 +99,14 @@ def your_expr_to_treenode(expr: YourExpr) -> TreeNode:
 
 
 def print_tree(node, level=0):
+    """调试用：打印树结构。"""
     print("  " * level + str(node))
     for child in node.get_children():
         print_tree(child, level + 1)
 
 
 def count_nodes(tree: TreeNode) -> int:
+    """统计树的节点数量。"""
     count = 1
     for child in tree.get_children():
         count += count_nodes(child)
@@ -104,12 +114,14 @@ def count_nodes(tree: TreeNode) -> int:
 
 
 def zss_edit_distance(expr1: YourExpr, expr2: YourExpr) -> int:
+    """直接对表达式做 ZSS 编辑距离。"""
     tree1 = your_expr_to_treenode(expr1)
     tree2 = your_expr_to_treenode(expr2)
 
     num_nodes_1 = count_nodes(tree1)
     num_nodes_2 = count_nodes(tree2)
     node_diff_threshold = 1.5
+    # 节点规模差异过大时直接剪枝，避免没必要的昂贵距离计算。
     if (
         max(num_nodes_1, num_nodes_2) / min(num_nodes_1, num_nodes_2)
         > node_diff_threshold
@@ -130,6 +142,7 @@ def zss_edit_distance(expr1: YourExpr, expr2: YourExpr) -> int:
 
 
 def zss_edit_distance_TreeNode(tree1: TreeNode, tree2: TreeNode) -> int:
+    """对 `TreeNode` 直接做带启发式权重的编辑距离。"""
     zero_cost_label_prefixes = ("BVar(", "FVar(", "MVar(", "Sort(", "Const(")
 
     return zss.distance(
@@ -153,6 +166,7 @@ def zss_edit_distance_TreeNode(tree1: TreeNode, tree2: TreeNode) -> int:
 
 
 def expr_to_text(expr: YourExpr, indent: int = 0) -> str:
+    """把表达式格式化成更易读的文本树。"""
     indentation = "  " * indent
     lines = [f"{indentation}{type(expr).__name__}"]
 
@@ -204,28 +218,26 @@ def expr_to_text(expr: YourExpr, indent: int = 0) -> str:
         lines.append(f"{indentation}  mvarId: {expr.mvarId}")
     elif isinstance(expr, Lit):
         lines.append(f"{indentation}  literal: {expr.literal}")
-    # Add more elif blocks if you have more YourExpr types
-
     return "\n".join(lines)
 
 
 def extract_const_decl_names(node: TreeNode, decl_names: Set[str]):
+    """从树中提取出现过的常量声明名。"""
     if node.label.startswith("Const("):
         match = re.match(
             r"Const\((\w+)", node.label
-        )  # Match "Const(" followed by word characters
+        )
         if match:
             decl_name = match.group(1)
             if "inst" not in decl_name:
                 decl_names.add(decl_name)
         else:
-            # Fallback for potentially more complex names or different formats
+            # 兜底逻辑：处理更复杂的标签格式。
             try:
                 start_index = node.label.find("(") + 1
                 end_index = node.label.find(",", start_index)
                 if start_index > 0 and end_index != -1:
                     decl_name = node.label[start_index:end_index].strip()
-                    # Basic check to avoid adding empty or malformed names
                     if decl_name:
                         decl_names.add(decl_name)
             except Exception as e:
@@ -238,12 +250,14 @@ def extract_const_decl_names(node: TreeNode, decl_names: Set[str]):
 
 
 def get_const_decl_names_set(tree: TreeNode) -> Set[str]:
+    """返回树中全部常量名集合。"""
     decl_names = set()
     extract_const_decl_names(tree, decl_names)
     return decl_names
 
 
 def const_decl_name_similarity(tree1: TreeNode, tree2: TreeNode) -> float:
+    """用 Jaccard 相似度衡量两棵树的常量名重合程度。"""
     set1 = get_const_decl_names_set(tree1)
     set2 = get_const_decl_names_set(tree2)
 
@@ -260,6 +274,7 @@ def const_decl_name_similarity(tree1: TreeNode, tree2: TreeNode) -> float:
 
 
 def can_conform_by_collapse(t1_node: TreeNode, t2_node: TreeNode) -> bool:
+    """判断 t1 是否能通过“塌缩叶子”方式匹配 t2。"""
 
     if not t2_node.get_children():
         return True
@@ -278,10 +293,12 @@ def can_conform_by_collapse(t1_node: TreeNode, t2_node: TreeNode) -> bool:
 
 
 def can_t1_collapse_match_t2(T1: TreeNode, T2: TreeNode) -> bool:
+    """`can_conform_by_collapse` 的外层包装。"""
     return can_conform_by_collapse(T1, T2)
 
 
 def count_treenodes(node: TreeNode) -> int:
+    """再次统计节点数，服务于软匹配打分。"""
     count = 1
     for child in node.get_children():
         count += count_treenodes(child)
@@ -289,6 +306,7 @@ def count_treenodes(node: TreeNode) -> int:
 
 
 def score_conform_by_collapse_recursive(t1_node: TreeNode, t2_node: TreeNode) -> float:
+    """递归计算塌缩匹配得分。"""
     if not t2_node.get_children():
         return 1.0
     else:
@@ -308,6 +326,7 @@ def score_conform_by_collapse_recursive(t1_node: TreeNode, t2_node: TreeNode) ->
 
 
 def can_t1_collapse_match_t2_soft(T1: TreeNode, T2: TreeNode) -> float:
+    """把塌缩匹配结果归一化成 [0, 1] 分数。"""
     total_t2_nodes = count_treenodes(T2)
     if total_t2_nodes == 0:
         if count_treenodes(T1) == 0:

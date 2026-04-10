@@ -1,3 +1,8 @@
+"""旧版命令行入口。
+
+作用是把一条 Lean 表达式交给 Lean 工具解析，再走 Python 检索流程。
+"""
+
 import subprocess
 import json
 import os
@@ -11,6 +16,7 @@ INPUT_TXT = os.path.join(PROJECT_ROOT, "input_expr.txt")
 OUTPUT_JSON = os.path.join(PROJECT_ROOT, "expr_output.json")
 
 def run_lean(input_str: str):
+    """调用 Lean 可执行文件，把输入表达式转成 JSON 表达。"""
     with open(INPUT_TXT, "w", encoding="utf-8") as f:
         f.write(input_str.strip())
 
@@ -48,6 +54,7 @@ if __name__ == "__main__":
 
     props = []
     for name, exprjson, main_goal_type_str in steps: # type: ignore
+        # 先反序列化，再做一次 CSE，减少重复子式对后续匹配的影响。
         original_expr = deserialize_expr(exprjson)
         cse_expr = cse(original_expr)
         props.append((name, cse_expr, main_goal_type_str))

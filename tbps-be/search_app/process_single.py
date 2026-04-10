@@ -1,3 +1,12 @@
+"""单条目标定理的检索主流程。
+
+整体思路是：
+1. 先用 WL 特征在数据库中做粗筛；
+2. 再把候选表达式转成树；
+3. 并行计算结构相似度；
+4. 对候选排序并输出目标定理的排名。
+"""
+
 import time
 import psycopg2
 from tqdm import tqdm
@@ -22,14 +31,15 @@ from search_app.WL.db_utils import load_filtered_theorems, connect_to_db, DB_CON
 def process_candidate(
     candidate: Tuple[str, str, float, TreeNode],
 ) -> Tuple[str, Optional[TreeNode], int, float, float]:
+    """把单个候选 theorem 预处理成后续打分所需的中间表示。"""
     name, expr_json, wl_score, target_tree = candidate
     try:
         theorem_expr = deserialize_expr(expr_json)
 
         theorem_expr = simplify_forall_expr_iter(theorem_expr)
-
         theorem_tree = your_expr_to_treenode(theorem_expr)
 
+        # 这里的软匹配分数作为后续精排的一个辅助特征。
         syntactic_similarity = can_t1_collapse_match_t2_soft(target_tree, theorem_tree)
 
         theorem_size = count_nodes(theorem_tree)
@@ -45,6 +55,7 @@ def precompute_candidates(
     target_tree: TreeNode,
     max_workers: int = 4,
 ) -> List[Tuple[str, Optional[TreeNode], int, float, float]]:
+    """批量加载候选 theorem，并并行完成表达式到树的预处理。"""
     names = [cand[0] for cand in filtered_results]
     name_to_score = dict(filtered_results)
 
@@ -83,7 +94,6 @@ def precompute_candidates(
 
     precomputed_candidates = []
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
-
         results = tqdm(
             executor.map(process_candidate, candidates_data),
             total=len(candidates_data),
@@ -100,23 +110,33 @@ def precompute_candidates(
 def process_theorem(
     data: tuple[str, TreeNode, int, float, float], target_tree, target_size: int
 ):
-    """Compute edit similarity using precomputed theorem_expr and theorem_size."""
+    """对单个候选 theorem 计算最终综合相似度。"""
     theorem_name, theorem_tree, theorem_size, wl_score, syntactic_similarity = data
 
     try:
-        if target_size > 50 :
+        # 大树直接跳过昂贵的编辑距离，改用更轻的加权近似。
+        if target_size > 50:
             alpha, gamma, delta = 0.15, 0.30, 0.15
-            similarity = alpha * wl_score + gamma * syntactic_similarity + delta * const_decl_name_similarity(target_tree, theorem_tree)
+            similarity = (
+                alpha * wl_score
+                + gamma * syntactic_similarity
+                + delta * const_decl_name_similarity(target_tree, theorem_tree)
+            )
             return (theorem_name, similarity, wl_score)
         distance = zss_edit_distance_TreeNode(target_tree, theorem_tree)
-        if distance == float('inf'):
+        if distance == float("inf"):
             return None
 
         max_size = max(target_size, theorem_size)
         similarity = 1 - (distance / max_size) if max_size > 0 else 0.0
         alpha, beta, gamma, delta = 0.15, 0.40, 0.30, 0.15
 
-        similarity = alpha * wl_score + beta * similarity + gamma * syntactic_similarity + delta * const_decl_name_similarity(target_tree, theorem_tree)
+        similarity = (
+            alpha * wl_score
+            + beta * similarity
+            + gamma * syntactic_similarity
+            + delta * const_decl_name_similarity(target_tree, theorem_tree)
+        )
 
         return (theorem_name, similarity, wl_score)
     except Exception as e:
@@ -125,11 +145,11 @@ def process_theorem(
 
 
 def calculate_overall_metrics(all_ranks):
-    """Calculate overall evaluation metrics based on collected ranks."""
+    """根据收集到的 rank 计算整体评测指标。"""
     k_values = [1, 5, 10]
     total_queries = len(all_ranks)
 
-    # Initialize sums for each metric
+    # 先累计各项指标的分子，再统一做平均。
     recall_sums = {k: 0 for k in k_values}
     precision_sums = {k: 0 for k in k_values}
     f1_sums = {k: 0 for k in k_values}
@@ -138,23 +158,21 @@ def calculate_overall_metrics(all_ranks):
 
     for target_name, rank in all_ranks:
         if rank is None:
-            continue  # Skip if target not found
+            continue
 
-        # Calculate MRR
-        # print(rank)
         mrr_sum += 1 / rank
 
         for k in k_values:
             if rank <= k:
                 recall_sums[k] += 1
                 precision_sums[k] += 1 / k
-                f1 = 2 * (1 / k) / (1 + 1 / k)  # Simplified F1 for single relevant item
+                # 这里默认每个 query 只有一个真正相关项。
+                f1 = 2 * (1 / k) / (1 + 1 / k)
                 f1_sums[k] += f1
                 dcg = 1 / math.log2(rank + 1)
                 idcg = 1 / math.log2(2)
                 ndcg_sums[k] += dcg / idcg
 
-    # Calculate averages
     for k in k_values:
         recall_k = recall_sums[k] / total_queries
         precision_k = precision_sums[k] / total_queries
@@ -172,10 +190,10 @@ def calculate_overall_metrics(all_ranks):
 def process_single_prop(
     target_name: str, target_expr: YourExpr, output_file: str, verbose: bool = True
 ):
-    """Process a single proposition and append results to a CSV file."""
+    """评测单个目标定理，并把结果追加到 CSV。"""
     start_time = time.time()
 
-    # Precompute target-related values
+    # 先计算目标表达式本身的树表示和节点规模。
     target_tree = your_expr_to_treenode(target_expr)
     target_node_count = count_nodes(target_tree)
     top_k = 1500  # 8500
@@ -187,7 +205,7 @@ def process_single_prop(
     if target_node_count >= 600:
         node_ratio = 1.8
 
-    # Load filtered theorems with WL scores
+    # 第一阶段：用 WL 粗筛出候选 theorem。
     filtered_results, wl_stats = load_filtered_theorems(
         target_name=target_name,
         database_name="mathlib_filtered",
@@ -207,7 +225,7 @@ def process_single_prop(
         filtered_results, your_expr_to_treenode(simptree)
     )
 
-    # Parallel computation of edit similarities
+    # 第二阶段：并行做精排相似度计算。
     results = []
 
     target_tree = your_expr_to_treenode(simptree)
@@ -232,7 +250,7 @@ def process_single_prop(
 
     results.sort(key=lambda x: x[1], reverse=True)
 
-    # Calculate ranks with ties
+    # 处理相同分数时的并列名次。
     ranked_results = []
     current_rank = 1
     prev_similarity = None
@@ -242,20 +260,20 @@ def process_single_prop(
         ranked_results.append((name, similarity, wl_score, current_rank))
         prev_similarity = similarity
 
-    # Extract top 10 results with ranks
+    # 抽取 top-10 结果，方便保存和查看。
     top_10 = ranked_results[:10]
     top_10_names = [name for name, _, _, _ in top_10]
     top_10_similarities = [similarity for _, similarity, _, _ in top_10]
     top_10_wl_scores = [wl_score for _, _, wl_score, _ in top_10]
     top_10_ranks = [rank for _, _, _, rank in top_10]
 
-    # Format top 10 into strings
+    # 转成 CSV 更容易写入的一维字符串。
     top_10_names_str = "; ".join(top_10_names)
     top_10_similarities_str = "; ".join(f"{s:.4f}" for s in top_10_similarities)
     top_10_wl_scores_str = "; ".join(f"{s:.4f}" for s in top_10_wl_scores)
     top_10_ranks_str = "; ".join(str(r) for r in top_10_ranks)
 
-    # Determine target rank and whether it's in top 10
+    # 定位目标 theorem 自己的名次。
     target_entry = next(
         (entry for entry in ranked_results if entry[0] == target_name), None
     )
@@ -267,7 +285,6 @@ def process_single_prop(
         is_in_top_10 = "No"
         target_rank_str = "Not found"
 
-    # Prepare the row
     row = [
         target_name,
         top_10_names_str,
@@ -278,7 +295,6 @@ def process_single_prop(
         is_in_top_10,
     ]
 
-    # Define the header
     header = [
         "Target Name",
         "Top 10 Names",
@@ -289,21 +305,18 @@ def process_single_prop(
         "Is Target in Top 10",
     ]
 
-    # Check if file exists before opening
     file_exists = os.path.exists(output_file)
 
-    # Save results to CSV in append mode
+    # 采用追加写，便于批量评测逐条落盘。
     with open(output_file, "a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         if not file_exists:
             writer.writerow(header)
         writer.writerow(row)
 
-    # Calculate processing time
     end_time = time.time()
     elapsed_time = end_time - start_time
 
-    # Print summary statistics
     if verbose:
         print(f"\nResults for '{target_name}':")
         print(f"Processed {len(results)} valid theorems in {elapsed_time:.2f} seconds.")
@@ -318,7 +331,6 @@ def process_single_prop(
                     f"{rank}. {name} => Edit Similarity: {similarity:.4f}, WL Score: {wl_score:.4f}"
                 )
 
-    # Check target theorem’s rank
     if target_entry:
         target_similarity, target_wl_score, target_rank = (
             target_entry[1],
@@ -338,8 +350,9 @@ def process_single_prop(
 
     return target_rank
 
+
 def fetch_theorem_details(conn, name: str) -> Tuple[Optional[str], Optional[int]]:
-    """Fetch statement_str and node_count for a given theorem name from the database."""
+    """读取 theorem 的展示字符串和节点数。"""
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -351,22 +364,23 @@ def fetch_theorem_details(conn, name: str) -> Tuple[Optional[str], Optional[int]
     except psycopg2.Error as e:
         print(f"Database error for theorem {name}: {e}")
         return None, None
-def process_single_prop_new(target_expr: YourExpr, k: int) -> list[tuple[str, float, str, int]]:
-    """Process a single proposition and return top k theorems with similarities."""
 
-    # Precompute target-related values
+
+def process_single_prop_new(target_expr: YourExpr, k: int) -> list[tuple[str, float, str, int]]:
+    """CLI 使用的新接口：返回 top-k theorem 及其相似度。"""
+
+    # 这一版不依赖目标 theorem 名称，只根据表达式做检索。
     target_tree = your_expr_to_treenode(target_expr)
     target_node_count = count_nodes(target_tree)
-    top_k = 1500  # Use provided k value
+    top_k = 1500
 
-    # Adjust node ratio based on node count
     node_ratio = 1.2
     if target_node_count >= 600:
         node_ratio = 1.8
 
-    # Load filtered theorems with WL scores
+    # 仍然先走 WL 粗筛。
     filtered_results, wl_stats = load_filtered_theorems(
-        target_name="",  # No target name needed for ranking
+        target_name="",
         database_name="mathlib_filtered",
         target_expr=target_expr,
         node_ratio=node_ratio,
@@ -379,13 +393,12 @@ def process_single_prop_new(target_expr: YourExpr, k: int) -> list[tuple[str, fl
     if wl_stats == False:
         return []
 
-    # Simplify expression and precompute candidates
+    # 然后并行预处理候选表达式。
     simptree = simplify_forall_expr_iter(target_expr)
     precomputed_candidates = precompute_candidates(
         filtered_results, your_expr_to_treenode(simptree)
     )
 
-    # Parallel computation of edit similarities
     results = []
     target_tree = your_expr_to_treenode(simptree)
     with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
@@ -405,16 +418,14 @@ def process_single_prop_new(target_expr: YourExpr, k: int) -> list[tuple[str, fl
             if result is not None:
                 results.append(result)
 
-    # Sort results by similarity (descending)
     results.sort(key=lambda x: x[1], reverse=True)
 
-    # Extract top k results (name, similarity)
+    # 最终结果里除了名字和分数，还补上 statement/node_count 便于展示。
     top_k_results = []
     conn = connect_to_db()
     try:
         for name, similarity, _ in results[:k]:
             statement_str, node_count = fetch_theorem_details(conn, name)
-            # Only include results with valid database entries
             if statement_str is not None and node_count is not None:
                 top_k_results.append((name, similarity, statement_str, node_count))
             else:

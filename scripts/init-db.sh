@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -eu -o pipefail
 
+# 拉起 Docker 中的 PostgreSQL，并确保目标数据库存在。
 (docker compose up --wait)
 sleep 10
 

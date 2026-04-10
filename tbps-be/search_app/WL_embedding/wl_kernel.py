@@ -1,3 +1,8 @@
+"""WL 编码与 WL kernel 的实现。
+
+这里使用树结构标签迭代，得到用于粗筛检索的结构特征。
+"""
+
 import hashlib
 from collections import defaultdict
 from typing import Dict
@@ -5,6 +10,7 @@ from search_app.compute.zss_compute import TreeNode, calculate_tree_depth
 
 
 def initialize_labels_old(tree_node: TreeNode) -> dict[int, str]:
+    """旧版标签初始化：保留完整节点标签。"""
     labels = {}
 
     def traverse(node, node_id=0, depth=0):
@@ -21,7 +27,8 @@ def initialize_labels_old(tree_node: TreeNode) -> dict[int, str]:
 
 
 def initialize_labels(tree_node: TreeNode) -> dict[int, str]:
-    labels: Dict[int, str] = {}  # Explicit type hint for dictionary
+    """新版标签初始化：对叶子常量/变量类标签做轻量归并。"""
+    labels: Dict[int, str] = {}
 
     simplify_label_prefixes = ("BVar", "FVar", "MVar", "Sort", "Const")
 
@@ -46,6 +53,7 @@ def initialize_labels(tree_node: TreeNode) -> dict[int, str]:
 
 
 def wl_iteration(tree_node: TreeNode, labels: dict[int, str]) -> dict[int, str]:
+    """执行一轮 WL relabeling。"""
     new_labels = {}
 
     def traverse(node, node_id=0):
@@ -69,6 +77,7 @@ def wl_iteration(tree_node: TreeNode, labels: dict[int, str]) -> dict[int, str]:
 
 
 def get_label_histogram(labels: dict) -> dict:
+    """把节点标签统计成直方图。"""
     histogram = defaultdict(int)
     for label in labels.values():
         histogram[label] += 1
@@ -76,6 +85,7 @@ def get_label_histogram(labels: dict) -> dict:
 
 
 def compute_wl_encoding(tree: TreeNode, max_h=5):
+    """为整棵树生成多轮 WL 直方图编码。"""
     tree_depth = calculate_tree_depth(tree)
     h = min(tree_depth, max_h)
 
@@ -94,6 +104,7 @@ def compute_wl_encoding(tree: TreeNode, max_h=5):
 
 
 def compute_wl_kernel(wl1: dict, wl2: dict) -> float:
+    """计算两个 WL 编码之间的归一化相似度。"""
 
     if not wl1 or not wl2:
         return 0.0

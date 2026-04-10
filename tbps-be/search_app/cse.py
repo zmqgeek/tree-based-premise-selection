@@ -1,3 +1,9 @@
+"""表达式层面的 CSE（公共子表达式消除）。
+
+这里的目标不是还原 Lean 的完整语义，而是把重复子树折叠成变量引用，
+从而减少后续结构相似度计算时的噪声。
+"""
+
 from typing import Dict
 from collections import defaultdict
 from search_app.myexpr import (
@@ -18,6 +24,7 @@ from search_app.myexpr import (
 
 
 def generate_new_var(existing_vars: set) -> str:
+    """生成一个当前尚未使用的新变量名。"""
     i = 0
     while True:
         var_name = f"v{i}"
@@ -28,6 +35,7 @@ def generate_new_var(existing_vars: set) -> str:
 
 
 def deBruijn_to_bindername(expr: YourExpr, binder_stack=None) -> YourExpr:
+    """把 de Bruijn 索引转换成可读 binder 名称。"""
     if binder_stack is None:
         binder_stack = []
     if isinstance(expr, BVar):
@@ -84,6 +92,7 @@ def deBruijn_to_bindername(expr: YourExpr, binder_stack=None) -> YourExpr:
 
 
 def hash_expr(expr: YourExpr) -> str:
+    """为表达式生成结构化哈希键，用于检测重复子式。"""
     if isinstance(expr, BVar):
         return f"BVar-{expr.deBruijnIndex}"
     elif isinstance(expr, FVar):
@@ -115,6 +124,7 @@ def hash_expr(expr: YourExpr) -> str:
 
 
 def collect_subexprs(expr: YourExpr, count_dict: Dict[str, int]) -> str:
+    """统计每个子表达式出现的次数。"""
     expr_hash = hash_expr(expr)
     count_dict[expr_hash] += 1
     if isinstance(expr, App):
@@ -144,6 +154,7 @@ def replace_with_vars(
     var_map: Dict[str, str],
     existing_vars: set,
 ) -> YourExpr:
+    """把重复出现的子表达式替换成共享变量。"""
     expr_hash = hash_expr(expr)
     if count_dict[expr_hash] > 1:  # 如果该表达式出现超过一次
         if isinstance(expr, Const):
@@ -194,6 +205,7 @@ def replace_with_vars(
 
 
 def cse(expr: YourExpr) -> YourExpr:
+    """完整 CSE 流程：先改写 binder，再统计并替换重复子式。"""
     count_dict = defaultdict(int)
     var_map = {}
     existing_vars = set()
@@ -208,6 +220,7 @@ def cse(expr: YourExpr) -> YourExpr:
 
 
 def cse_without_deBruijn(expr: YourExpr) -> YourExpr:
+    """跳过 de Bruijn 改写的简化版 CSE。"""
     count_dict = defaultdict(int)
     var_map = {}
     existing_vars = set()

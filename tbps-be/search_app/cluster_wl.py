@@ -1,3 +1,9 @@
+"""对 WL 编码做聚类。
+
+这个脚本属于离线预处理工具，用于给 theorem 分配 cluster_id，
+从而在检索时可以只看一部分簇，减少候选集合。
+"""
+
 import numpy as np
 from sklearn.cluster import MiniBatchKMeans
 from sklearn.decomposition import PCA
@@ -21,6 +27,7 @@ def wl_to_vector(
     feature_weights: dict = None,
     max_features: int = 5000,
 ) -> np.ndarray:
+    """把稀疏 WL 字典映射成固定维度向量。"""
     vector = np.zeros(min(len(feature_map), max_features))
     for key, count in wl_encoding.items():
         if key in feature_map:
@@ -37,6 +44,7 @@ def get_feature_map(
     max_features: int = 5000,
     total_count: int = 330000,
 ) -> tuple:
+    """扫描数据库中的 WL 编码，生成特征表和特征权重。"""
     conn = connect_to_db()
     cur = conn.cursor()
 
@@ -90,6 +98,7 @@ def get_feature_map(
 
 
 def clean_data(table_name: str):
+    """清理空的 WL 编码记录，避免聚类阶段报错。"""
     conn = connect_to_db()
     cur = conn.cursor()
 
@@ -125,6 +134,7 @@ def cluster_wl_encodings(
     use_pca=True,
     pca_components=200,
 ):
+    """训练聚类模型，并把 cluster_id 写回数据库。"""
 
     feature_map, feature_weights = get_feature_map(table_name, batch_size, max_features)
 
@@ -169,6 +179,7 @@ def cluster_wl_encodings(
                 continue
 
         if valid_count > 0:
+            # 第一轮拟合 PCA，后续批次沿用同一投影空间。
             X = X[:valid_count]
             if use_pca:
                 X = pca.fit_transform(X) if offset == 0 else pca.transform(X)
@@ -215,6 +226,7 @@ def cluster_wl_encodings(
                 continue
 
         if valid_count > 0:
+            # 预测每条 theorem 的聚类标签，并写回数据库。
             X = X[:valid_count]
             if use_pca:
                 X = pca.transform(X)
@@ -251,6 +263,7 @@ def cluster_wl_encodings(
 
 
 if __name__ == "__main__":
+    # 这里的参数偏向离线预处理，不适合在 CI 中直接跑。
     cluster_wl_encodings(
         n_clusters=10000,
         batch_size=10000,

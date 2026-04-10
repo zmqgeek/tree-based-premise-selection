@@ -1,4 +1,8 @@
-# db_utils.py
+"""数据库访问辅助函数。
+
+这部分主要服务于 WL 编码的预处理和评测时的数据读取。
+"""
+
 import psycopg2
 import json
 
@@ -7,11 +11,12 @@ DB_CONFIG = {
     "port": 8923,
     "database": "mathlib_db",
     "user": "postgres",
-    "password": "password"
+    "password": "password",
 }
 
 
 def connect_to_db(config=DB_CONFIG):
+    """按默认配置连接本地 PostgreSQL。"""
     try:
         conn = psycopg2.connect(**config)
         return conn
@@ -21,6 +26,7 @@ def connect_to_db(config=DB_CONFIG):
 
 
 def fetch_theorems_batch(conn, table_name, offset, batch_size):
+    """按批拉取 theorem 名称和表达式 JSON。"""
     try:
         cur = conn.cursor()
         query = f"""
@@ -40,7 +46,7 @@ def fetch_theorems_batch(conn, table_name, offset, batch_size):
 
 
 def create_wl_table(conn):
-    """创建存储WL编码的表"""
+    """创建存储 WL 编码的旧表结构。"""
     try:
         cur = conn.cursor()
         cur.execute(
@@ -60,6 +66,7 @@ def create_wl_table(conn):
 
 
 def store_wl_encoding(conn, theorem_name, wl_encoding, tree_depth):
+    """把单条 theorem 的 WL 编码写入数据库。"""
     try:
         cur = conn.cursor()
         serialized_encoding = json.dumps(wl_encoding)

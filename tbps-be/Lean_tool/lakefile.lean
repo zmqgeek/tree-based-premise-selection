@@ -1,6 +1,8 @@
 import Lake
 open Lake DSL
 
+-- 中文说明：
+-- 这里定义 Lean_tool 工程，并把 `Mathlib_Construction` 作为默认可执行文件。
 package Lean_tool where
 
 require mathlib from git

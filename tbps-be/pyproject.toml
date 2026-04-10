@@ -1,7 +1,9 @@
+# 中文说明：
+# 这里是 tbps Python 侧最小依赖集合，围绕“数据库读取 + 检索评测”组织。
 [project]
 name = "tbps"
 version = "0.1.0"
-description = "Add your description here"
+description = "Evaluation-focused tree-based premise selection pipeline for Lean4"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

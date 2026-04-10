@@ -1,12 +1,16 @@
 services:
   postgres:
+    # 中文说明：
+    # 本仓库只需要一个本地 PostgreSQL 实例来承载导入后的 theorem/WL 数据。
     container_name: tbps-postgres
     image: postgres:17
     ports:
+      # 宿主机用 8923 访问，容器内仍是 PostgreSQL 默认 5432。
       - "8923:5432"
     environment:
       POSTGRES_PASSWORD: password
     volumes:
       - pgdata:/var/lib/postgresql/data:rw
 volumes:
+  # 持久化数据库目录，避免每次重启容器都重新导库。
   pgdata:

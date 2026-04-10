@@ -1,3 +1,8 @@
+"""当前 CLI 入口。
+
+和 `main.py` 类似，但默认调用新的 top-k 返回接口。
+"""
+
 import subprocess
 import json
 import os
@@ -11,6 +16,7 @@ INPUT_TXT = os.path.join(PROJECT_ROOT, "input_expr.txt")
 OUTPUT_JSON = os.path.join(PROJECT_ROOT, "expr_output.json")
 
 def run_lean(input_str: str):
+    """调用 Lean 侧工具，将用户输入转成内部表达式 JSON。"""
     with open(INPUT_TXT, "w", encoding="utf-8") as f:
         f.write(input_str.strip())
 
@@ -48,6 +54,7 @@ if __name__ == "__main__":
 
     props = []
     for name, exprjson, main_goal_type_str in steps: # type: ignore
+        # 与批量评测保持一致：先做表达式反序列化和 CSE。
         original_expr = deserialize_expr(exprjson)
         cse_expr = cse(original_expr)
         props.append((name, cse_expr, main_goal_type_str))

@@ -1,3 +1,9 @@
+/-
+中文说明：
+这个文件是 Lean 侧的数据抽取入口。它负责把用户输入的 theorem/header/proof state
+解析成 Lean `Expr`，再转换成项目自己的 `YourExpr` JSON，供 Python 检索端使用。
+-/
+
 import Mathlib
 import Lean
 import Lean.Meta
@@ -6,6 +12,7 @@ import Lean.Elab.Command
 import Lean.Data.Json
 open Lean Elab Term Meta Json
 
+-- 输入归一化：去掉 proof state 里的 `⊢` 前缀。
 def normalizeInput (input : String) : String :=
   let trimmed := input.trim
   if trimmed.startsWith "⊢" then
@@ -16,6 +23,7 @@ def normalizeInput (input : String) : String :=
 def decodeEscapedNewlines (input : String) : String :=
   input.replace "\\n" "\n"
 
+-- 对 proof state 中的局部上下文，先解析成更结构化的声明信息。
 structure LocalDeclSpec where
   userName : String
   typeStr  : String
@@ -38,6 +46,7 @@ def parseLocalDeclLine? (line : String) : Option LocalDeclSpec :=
 def isIgnorableProofStateLine (line : String) : Bool :=
   line.startsWith "case " || line == "no goals"
 
+-- 某些 pretty-printed 名字里会出现特殊字符，这里统一改写，避免后续 parser 出问题。
 def needsSanitization (name : String) : Bool :=
   name.contains '✝'
 
@@ -84,6 +93,9 @@ def normalizeTypeLine (typeStr : String) : String :=
   let ty := typeStr.replace "Type u_" "Type _"
   ty.replace "Sort u_" "Sort _"
 
+-- 下面这些辅助函数用来把 theorem header 形如
+-- `(a b : Nat) : a + b = b + a`
+-- 这类输入改写成 parser 更容易处理的 `∀ ...` 形式。
 def closingBracket? (c : Char) : Option Char :=
   match c with
   | '(' => some ')'
@@ -149,6 +161,7 @@ def isClassType (e : Expr) : CoreM Bool := do
   | some declName => pure <| Lean.isClass env declName
   | none => pure false
 
+-- 核心 parser：把字符串解析成 Lean `Expr`。
 def parseStringToExpr (input : String) : TermElabM Expr := do
   let env ← getEnv
   match Lean.Parser.runParserCategory env `term input with
@@ -157,6 +170,7 @@ def parseStringToExpr (input : String) : TermElabM Expr := do
         elabTerm stx none
   | Except.error err => throwError s!"parser error: {err}"
 
+-- 如果 proof state 里有局部上下文，这里先把局部声明灌进 elaboration 环境。
 partial def withLocalDeclSpecs (decls : List LocalDeclSpec) (k : TermElabM Json) : TermElabM Json := do
   match decls with
   | [] => k
@@ -166,6 +180,8 @@ partial def withLocalDeclSpecs (decls : List LocalDeclSpec) (k : TermElabM Json)
       withLocalDecl (Name.mkSimple decl.userName) binderInfo typeExpr fun _ =>
         withLocalDeclSpecs rest k
 
+-- proof state 允许多行输入：
+-- 若干局部假设 + 一行以 `⊢` 开头的目标。
 def splitProofState (input : String) : Except String (List LocalDeclSpec × String) := do
   let decoded := decodeEscapedNewlines input
   let lines := trimTrailingEmptyLines (decoded.splitOn "\n")
@@ -189,7 +205,7 @@ def splitProofState (input : String) : Except String (List LocalDeclSpec × Stri
     | throw "missing goal line starting with ⊢"
   pure <| sanitizeProofState decls goal
 
-/-- 自定义表达式结构 -/
+/-- 自定义表达式结构：Python 端会按这个 JSON 结构反序列化。 -/
 inductive YourExpr where
   | bvar (deBruijnIndex : Nat)
   | fvar (fvarId : String)
@@ -211,6 +227,7 @@ structure Frame where
   remaining    : List Expr
   deriving Inhabited
 
+-- 获取 `Expr` 的直接子节点，供后面的迭代式遍历使用。
 def getChildren (e : Expr) : List Expr :=
   match e with
   | Expr.app f a               => [f, a]
@@ -221,6 +238,7 @@ def getChildren (e : Expr) : List Expr :=
   | Expr.proj _ _ s            => [s]
   | _                          => []
 
+-- 把已经转换好的子节点重新拼回自定义 `YourExpr`。
 def reconstruct (e : Expr) (children : List YourExpr) : YourExpr :=
   match e with
   | Expr.bvar idx              => YourExpr.bvar idx
@@ -254,6 +272,7 @@ def reconstruct (e : Expr) (children : List YourExpr) : YourExpr :=
       | [s'] => YourExpr.proj (tn.toString) idx s'
       | _    => panic "Unexpected children count in proj"
 
+-- 迭代式而非递归式地转换表达式，避免超深表达式直接爆栈。
 partial def exprToYourExprIter (e : Expr) (maxDepth : Nat := 1000) : MetaM YourExpr := do
   let mut stack : List Frame := []
   stack := [{ node := e, childResults := #[], remaining := getChildren e }]
@@ -288,6 +307,7 @@ def parseSingleExprWithFallback (inputStr : String) : TermElabM (String × Expr)
         pure (rewritten, e)
     | none => throwError "parser error: unsupported theorem header format; use a term like `∀ ...`, a theorem header, or a proof state with `⊢`"
 
+-- 处理单条 theorem/term 输入。
 def processSingleProp (inputStr : String) : TermElabM Json := do
   let (normalized, e) ← parseSingleExprWithFallback inputStr
   let e := (← instantiateMVars e)
@@ -301,6 +321,7 @@ def processSingleProp (inputStr : String) : TermElabM Json := do
   ]
   pure resultJson
 
+-- 处理 proof state 输入；会先恢复局部上下文，再解析目标。
 def processProofState (inputStr : String) : TermElabM Json := do
   let (decls, goal) ←
     match splitProofState inputStr with
@@ -322,6 +343,7 @@ def processProofState (inputStr : String) : TermElabM Json := do
 
 syntax (name := parseAndWriteCmd) "parse_and_write " str str : command
 
+-- 命令层包装：从文件读取输入，解析，再把 JSON 写到输出文件。
 elab_rules : command
 | `(parse_and_write $inS:str $outS:str) => do
   let inPath  : String := inS.getString
@@ -334,6 +356,7 @@ elab_rules : command
   IO.FS.writeFile outPath (toString json)
 
 
+-- 通过临时 Lean 文件调用当前模块，方便被外部脚本以子进程方式驱动。
 def runViaLeanSubprocess (inPath outPath : String) : IO Unit := do
   let tmp : System.FilePath := (System.FilePath.mk ".__parse_and_write_tmp").withExtension "lean"
   let thisModule := "Mathlib_Construction"
@@ -357,6 +380,7 @@ parse_and_write \"{inPath}\" \"{outPath}\"
   if code != 0 then
     throw <| IO.userError s!"`lake env lean` exit code {code}"
 
+-- Python 默认调用的主入口：从 `input_expr.txt` 生成 `expr_output.json`。
 def main : IO Unit := do
   let inFile  := "input_expr.txt"
   let outFile := "expr_output.json"
